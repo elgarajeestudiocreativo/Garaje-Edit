@@ -1,0 +1,602 @@
+import React, { useMemo, useState } from "react";
+
+// ==========================
+// Shopify-Style Store (MVP)
+// - SPA en un solo archivo.
+// - Catálogo, búsqueda, filtro por categoría.
+// - Ficha de producto (modal), carrito, checkout simulado.
+// - Panel "Admin" para crear/editar productos en memoria.
+// - TailwindCSS para estilos (la vista previa lo aplica automáticamente).
+// ==========================
+
+const CATEGORIES = ["Todos", "Camisetas", "Hoodies", "Accesorios", "Outlet"]; 
+
+const INITIAL_PRODUCTS = [
+  {
+    id: "p1",
+    name: "Camiseta Performance Amura",
+    description: "Tejido técnico transpirable. Corte atlético.",
+    price: 29.9,
+    compareAtPrice: 39.9,
+    category: "Camisetas",
+    images: [
+      "https://images.unsplash.com/photo-1520975922320-1f34a3c2e1f2?q=80&w=1200&auto=format&fit=crop",
+    ],
+    tags: ["nuevo", "top"],
+    stock: 25,
+  },
+  {
+    id: "p2",
+    name: "Hoodie Náutico Sanxenxo",
+    description: "Algodón premium 320gsm. Interior perchado.",
+    price: 54.0,
+    compareAtPrice: 69.9,
+    category: "Hoodies",
+    images: [
+      "https://images.unsplash.com/photo-1548883354-94bcfe321c0f?q=80&w=1200&auto=format&fit=crop",
+    ],
+    tags: ["edición limitada"],
+    stock: 10,
+  },
+  {
+    id: "p3",
+    name: "Gorra Team Amura",
+    description: "Visera curva, ajuste snapback.",
+    price: 19.9,
+    compareAtPrice: null,
+    category: "Accesorios",
+    images: [
+      "https://images.unsplash.com/photo-1516826957135-700dedea698c?q=80&w=1200&auto=format&fit=crop",
+    ],
+    tags: ["básico"],
+    stock: 100,
+  },
+  {
+    id: "p4",
+    name: "Camiseta Outlet Logo Antiguo",
+    description: "Últimas tallas del logo anterior.",
+    price: 14.9,
+    compareAtPrice: 29.9,
+    category: "Outlet",
+    images: [
+      "https://images.unsplash.com/photo-1554412933-514a83d2f3c7?q=80&w=1200&auto=format&fit=crop",
+    ],
+    tags: ["outlet"],
+    stock: 8,
+  },
+];
+
+// Utilidad: formato de precio
+const money = (n) => new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(n);
+
+// Badge
+function Badge({ children }) {
+  return (
+    <span className="inline-block rounded-full border px-2 py-0.5 text-xs text-gray-600 border-gray-300">
+      {children}
+    </span>
+  );
+}
+
+// Botón
+function Btn({ children, className = "", ...props }) {
+  return (
+    <button
+      className={`rounded-2xl px-4 py-2 text-sm font-medium shadow-sm hover:shadow transition active:scale-[0.98] ${className}`}
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+
+// Tarjeta de producto
+function ProductCard({ p, onOpen }) {
+  const hasDiscount = p.compareAtPrice && p.compareAtPrice > p.price;
+  return (
+    <div className="group rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-sm hover:shadow-md transition">
+      <div className="aspect-[4/3] overflow-hidden bg-gray-100">
+        <img src={p.images?.[0]} alt={p.name} className="h-full w-full object-cover group-hover:scale-105 transition" />
+      </div>
+      <div className="p-4 space-y-2">
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="font-semibold leading-tight">{p.name}</h3>
+          <div className="text-right">
+            <div className="font-bold">{money(p.price)}</div>
+            {hasDiscount && (
+              <div className="text-xs line-through text-gray-400">{money(p.compareAtPrice)}</div>
+            )}
+          </div>
+        </div>
+        <p className="text-sm text-gray-600 line-clamp-2">{p.description}</p>
+        <div className="flex items-center gap-2">
+          {p.tags?.slice(0, 2).map((t) => (
+            <Badge key={t}>{t}</Badge>
+          ))}
+          {p.stock <= 5 && <Badge>Últimas unidades</Badge>}
+        </div>
+        <div className="pt-2">
+          <Btn className="w-full bg-black text-white" onClick={() => onOpen(p)}>Ver detalles</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Modal simple
+function Modal({ open, onClose, children, wide = false }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+      <div
+        className={`bg-white rounded-3xl shadow-2xl w-full ${wide ? "max-w-5xl" : "max-w-xl"} relative`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          className="absolute right-3 top-3 rounded-full bg-gray-100 p-2 hover:bg-gray-200"
+          onClick={onClose}
+          aria-label="Cerrar"
+        >
+          ✕
+        </button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// Drawer Carrito
+function Drawer({ open, onClose, children }) {
+  return (
+    <div className={`fixed inset-0 z-50 ${open ? "" : "pointer-events-none"}`}>
+      <div className={`absolute inset-0 bg-black/40 transition ${open ? "opacity-100" : "opacity-0"}`} onClick={onClose} />
+      <div
+        className={`absolute right-0 top-0 h-full w-full max-w-md bg-white shadow-2xl p-6 overflow-y-auto transition transform ${
+          open ? "translate-x-0" : "translate-x-full"
+        }`}
+      >
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-lg font-semibold">Carrito</h3>
+          <button className="rounded-full bg-gray-100 p-2 hover:bg-gray-200" onClick={onClose}>✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// Línea de carro
+function CartLine({ item, onQty, onRemove }) {
+  const p = item.product;
+  return (
+    <div className="flex gap-3 py-3 border-b last:border-0">
+      <img src={p.images?.[0]} alt={p.name} className="h-16 w-16 rounded-lg object-cover" />
+      <div className="flex-1">
+        <div className="font-medium">{p.name}</div>
+        <div className="text-sm text-gray-600">{money(p.price)} · {item.size || "Talla única"}</div>
+        <div className="mt-2 flex items-center gap-2">
+          <button className="px-2 py-1 rounded bg-gray-100" onClick={() => onQty(item, Math.max(1, item.qty - 1))}>−</button>
+          <span className="w-6 text-center">{item.qty}</span>
+          <button className="px-2 py-1 rounded bg-gray-100" onClick={() => onQty(item, item.qty + 1)}>＋</button>
+        </div>
+      </div>
+      <div className="text-right">
+        <div className="font-semibold">{money(p.price * item.qty)}</div>
+        <button className="text-xs text-red-500 hover:underline mt-1" onClick={() => onRemove(item)}>Eliminar</button>
+      </div>
+    </div>
+  );
+}
+
+// Panel Admin (simple, en memoria)
+function AdminPanel({ open, onClose, onSave, edit }) {
+  const [draft, setDraft] = useState(
+    edit || {
+      id: `p${Math.random().toString(36).slice(2, 7)}`,
+      name: "",
+      description: "",
+      price: 0,
+      compareAtPrice: null,
+      category: "Camisetas",
+      images: [""],
+      tags: [],
+      stock: 0,
+    }
+  );
+
+  const commit = () => {
+    onSave({
+      ...draft,
+      price: Number(draft.price || 0),
+      compareAtPrice: draft.compareAtPrice ? Number(draft.compareAtPrice) : null,
+      images: draft.images?.filter(Boolean),
+      tags: draft.tags?.filter(Boolean),
+    });
+    onClose();
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} wide>
+      <div className="p-6 space-y-4">
+        <h3 className="text-xl font-semibold">{edit ? "Editar producto" : "Nuevo producto"}</h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <label className="space-y-1">
+            <span className="text-sm text-gray-600">Nombre</span>
+            <input className="w-full rounded-xl border p-2" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+          </label>
+          <label className="space-y-1">
+            <span className="text-sm text-gray-600">Categoría</span>
+            <select className="w-full rounded-xl border p-2" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })}>
+              {CATEGORIES.filter((c) => c !== "Todos").map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 md:col-span-2">
+            <span className="text-sm text-gray-600">Descripción</span>
+            <textarea className="w-full rounded-xl border p-2" rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+          </label>
+          <label className="space-y-1">
+            <span className="text-sm text-gray-600">Precio</span>
+            <input type="number" className="w-full rounded-xl border p-2" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} />
+          </label>
+          <label className="space-y-1">
+            <span className="text-sm text-gray-600">Compare at price (tachado)</span>
+            <input type="number" className="w-full rounded-xl border p-2" value={draft.compareAtPrice ?? ""} onChange={(e) => setDraft({ ...draft, compareAtPrice: e.target.value })} />
+          </label>
+          <label className="space-y-1">
+            <span className="text-sm text-gray-600">Stock</span>
+            <input type="number" className="w-full rounded-xl border p-2" value={draft.stock} onChange={(e) => setDraft({ ...draft, stock: Number(e.target.value) })} />
+          </label>
+          <label className="space-y-1 md:col-span-2">
+            <span className="text-sm text-gray-600">Imagen (URL)</span>
+            <input className="w-full rounded-xl border p-2" value={draft.images?.[0] ?? ""} onChange={(e) => setDraft({ ...draft, images: [e.target.value] })} />
+          </label>
+          <label className="space-y-1 md:col-span-2">
+            <span className="text-sm text-gray-600">Tags (separados por coma)</span>
+            <input className="w-full rounded-xl border p-2" value={draft.tags?.join(", ") ?? ""} onChange={(e) => setDraft({ ...draft, tags: e.target.value.split(",").map((t) => t.trim()) })} />
+          </label>
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <Btn className="bg-gray-100" onClick={onClose}>Cancelar</Btn>
+          <Btn className="bg-black text-white" onClick={commit}>{edit ? "Guardar" : "Crear"}</Btn>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// Ficha de producto
+function ProductModal({ product, onClose, onAdd }) {
+  if (!product) return null;
+  const p = product;
+  const hasDiscount = p.compareAtPrice && p.compareAtPrice > p.price;
+  const [qty, setQty] = useState(1);
+  const [size, setSize] = useState("");
+  const sizes = ["XS", "S", "M", "L", "XL"];
+
+  return (
+    <Modal open={!!product} onClose={onClose}>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-6">
+        <div className="rounded-2xl overflow-hidden bg-gray-100">
+          <img src={p.images?.[0]} alt={p.name} className="w-full h-full object-cover" />
+        </div>
+        <div className="space-y-4">
+          <div>
+            <h3 className="text-2xl font-semibold">{p.name}</h3>
+            <p className="text-gray-600 mt-1">{p.description}</p>
+          </div>
+          <div className="flex items-end gap-3">
+            <div className="text-2xl font-bold">{money(p.price)}</div>
+            {hasDiscount && <div className="text-sm line-through text-gray-400">{money(p.compareAtPrice)}</div>}
+          </div>
+          <div className="flex items-center gap-2">
+            {p.tags?.map((t) => (
+              <Badge key={t}>{t}</Badge>
+            ))}
+            {p.stock <= 5 && <Badge>Últimas unidades</Badge>}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="text-sm text-gray-600">Talla</span>
+              <select className="w-full rounded-xl border p-2" value={size} onChange={(e) => setSize(e.target.value)}>
+                <option value="">Selecciona talla</option>
+                {sizes.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-sm text-gray-600">Cantidad</span>
+              <input type="number" className="w-full rounded-xl border p-2" value={qty} min={1} onChange={(e) => setQty(Math.max(1, Number(e.target.value)))} />
+            </label>
+          </div>
+          <div className="flex gap-2 pt-2">
+            <Btn className="bg-black text-white flex-1" onClick={() => onAdd(p, qty, size)}>Añadir al carrito</Btn>
+            <Btn className="bg-gray-100" onClick={onClose}>Cerrar</Btn>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export default function ShopifyStyleStore() {
+  const [products, setProducts] = useState(INITIAL_PRODUCTS);
+  const [query, setQuery] = useState("");
+  const [cat, setCat] = useState("Todos");
+  const [openProduct, setOpenProduct] = useState(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [cart, setCart] = useState([]); // { product, qty, size }
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [editProd, setEditProd] = useState(null);
+
+  const filtered = useMemo(() => {
+    return products.filter((p) => {
+      const catOk = cat === "Todos" || p.category === cat;
+      const q = query.trim().toLowerCase();
+      const qOk = !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q);
+      return catOk && qOk;
+    });
+  }, [products, cat, query]);
+
+  const addToCart = (product, qty = 1, size = "") => {
+    setCart((prev) => {
+      const idx = prev.findIndex((l) => l.product.id === product.id && l.size === size);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], qty: next[idx].qty + qty };
+        return next;
+      }
+      return [{ product, qty, size }, ...prev];
+    });
+    setOpenProduct(null);
+    setCartOpen(true);
+  };
+
+  const setQty = (line, qty) => {
+    setCart((prev) => prev.map((l) => (l === line ? { ...l, qty } : l)));
+  };
+
+  const rmLine = (line) => setCart((prev) => prev.filter((l) => l !== line));
+
+  const subtotal = useMemo(() => cart.reduce((s, l) => s + l.product.price * l.qty, 0), [cart]);
+
+  const taxes = useMemo(() => subtotal * 0.21, [subtotal]);
+  const total = useMemo(() => subtotal + taxes, [subtotal, taxes]);
+
+  const createOrUpdate = (p) => {
+    setProducts((prev) => {
+      const exists = prev.findIndex((x) => x.id === p.id);
+      if (exists >= 0) {
+        const next = [...prev];
+        next[exists] = p;
+        return next;
+      }
+      return [p, ...prev];
+    });
+  };
+
+  const removeProduct = (p) => setProducts((prev) => prev.filter((x) => x.id !== p.id));
+
+  const resetDemo = () => {
+    setProducts(INITIAL_PRODUCTS);
+    setCart([]);
+    setQuery("");
+    setCat("Todos");
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-gray-50 to-white text-gray-900">
+      {/* Header */}
+      <header className="sticky top-0 z-40 backdrop-blur supports-[backdrop-filter]:bg-white/70 bg-white/80 border-b">
+        <div className="mx-auto max-w-7xl px-4 py-3 flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <div className="h-9 w-9 rounded-xl bg-black text-white grid place-items-center font-bold">A</div>
+            <span className="font-semibold tracking-tight">Shopify‑style</span>
+          </div>
+          <div className="flex-1" />
+          <div className="hidden md:flex items-center gap-2">
+            <input
+              className="w-80 rounded-2xl border px-3 py-2 text-sm"
+              placeholder="Buscar productos..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <select className="rounded-2xl border px-3 py-2 text-sm" value={cat} onChange={(e) => setCat(e.target.value)}>
+              {CATEGORIES.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+            <Btn className="bg-gray-100" onClick={resetDemo}>Reset</Btn>
+            <Btn className="bg-emerald-600 text-white" onClick={() => setAdminOpen(true)}>Admin</Btn>
+            <Btn className="bg-black text-white relative" onClick={() => setCartOpen(true)}>
+              Carrito
+              {cart.length > 0 && (
+                <span className="absolute -right-2 -top-2 rounded-full bg-red-500 text-white text-xs px-2 py-0.5">
+                  {cart.length}
+                </span>
+              )}
+            </Btn>
+          </div>
+        </div>
+      </header>
+
+      {/* Hero */}
+      <section className="mx-auto max-w-7xl px-4 pt-8 pb-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+          <div className="space-y-4">
+            <h1 className="text-4xl md:text-5xl font-extrabold leading-tight">
+              Construye tu tienda <span className="underline decoration-4 decoration-emerald-400">rápido</span>
+            </h1>
+            <p className="text-gray-600 text-lg">
+              Este MVP replica la experiencia básica de una tienda tipo Shopify: catálogo, ficha, carrito y checkout simulado.
+              Es totalmente editable y ampliable.
+            </p>
+            <div className="flex gap-2">
+              <Btn className="bg-black text-white" onClick={() => window.scrollTo({ top: 999, behavior: 'smooth' })}>Ver catálogo</Btn>
+              <Btn className="bg-gray-100" onClick={() => setAdminOpen(true)}>Añadir producto</Btn>
+            </div>
+          </div>
+          <div className="rounded-3xl overflow-hidden shadow aspect-video bg-gray-100">
+            <img
+              src="https://images.unsplash.com/photo-1460353581641-37baddab0fa2?q=80&w=1600&auto=format&fit=crop"
+              className="h-full w-full object-cover"
+              alt="Hero store"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Filtros móviles */}
+      <section className="md:hidden mx-auto max-w-7xl px-4 pb-2 flex gap-2">
+        <input
+          className="flex-1 rounded-2xl border px-3 py-2 text-sm"
+          placeholder="Buscar productos..."
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <select className="rounded-2xl border px-3 py-2 text-sm" value={cat} onChange={(e) => setCat(e.target.value)}>
+          {CATEGORIES.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </section>
+
+      {/* Catálogo */}
+      <main className="mx-auto max-w-7xl px-4 pb-20" id="catalogue">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-xl font-semibold">Catálogo</h2>
+          <div className="text-sm text-gray-600">{filtered.length} productos</div>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          {filtered.map((p) => (
+            <ProductCard key={p.id} p={p} onOpen={setOpenProduct} />
+          ))}
+        </div>
+      </main>
+
+      {/* Footer */}
+      <footer className="border-t">
+        <div className="mx-auto max-w-7xl px-4 py-10 grid grid-cols-1 md:grid-cols-3 gap-8 text-sm">
+          <div>
+            <div className="font-semibold mb-2">Sobre la tienda</div>
+            <p className="text-gray-600">MVP educativo estilo Shopify. Añade pasarelas de pago y backend cuando lo necesites.</p>
+          </div>
+          <div>
+            <div className="font-semibold mb-2">Ayuda</div>
+            <ul className="space-y-1 text-gray-600">
+              <li>Envíos y devoluciones</li>
+              <li>Privacidad y cookies</li>
+              <li>Términos de servicio</li>
+            </ul>
+          </div>
+          <div>
+            <div className="font-semibold mb-2">Newsletter</div>
+            <div className="flex gap-2">
+              <input className="flex-1 rounded-2xl border px-3 py-2" placeholder="Tu email" />
+              <Btn className="bg-black text-white">Suscribirme</Btn>
+            </div>
+          </div>
+        </div>
+      </footer>
+
+      {/* Modales y paneles */}
+      <ProductModal product={openProduct} onClose={() => setOpenProduct(null)} onAdd={addToCart} />
+
+      <Drawer open={cartOpen} onClose={() => setCartOpen(false)}>
+        {cart.length === 0 ? (
+          <div className="text-gray-600">Tu carrito está vacío</div>
+        ) : (
+          <div className="space-y-4">
+            {cart.map((l, i) => (
+              <CartLine key={i} item={l} onQty={setQty} onRemove={rmLine} />
+            ))}
+            <div className="space-y-1 text-sm">
+              <div className="flex justify-between"><span>Subtotal</span><span>{money(subtotal)}</span></div>
+              <div className="flex justify-between"><span>Impuestos (21%)</span><span>{money(taxes)}</span></div>
+              <div className="flex justify-between font-semibold text-base pt-2 border-t"><span>Total</span><span>{money(total)}</span></div>
+            </div>
+            <Btn className="w-full bg-black text-white" onClick={() => setCheckoutOpen(true)}>Ir a pagar</Btn>
+          </div>
+        )}
+      </Drawer>
+
+      <Modal open={checkoutOpen} onClose={() => setCheckoutOpen(false)}>
+        <div className="p-6 space-y-4">
+          <h3 className="text-xl font-semibold">Checkout (demo)</h3>
+          <p className="text-gray-600 text-sm">Este es un checkout simulado. Integra Stripe o PayPal en producción.</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <input className="rounded-xl border p-2" placeholder="Nombre" />
+            <input className="rounded-xl border p-2" placeholder="Apellidos" />
+            <input className="rounded-xl border p-2 md:col-span-2" placeholder="Email" />
+            <input className="rounded-xl border p-2 md:col-span-2" placeholder="Dirección" />
+          </div>
+          <div className="flex justify-between text-sm border-t pt-3">
+            <span>Total</span>
+            <span className="font-semibold">{money(total)}</span>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Btn className="bg-gray-100" onClick={() => setCheckoutOpen(false)}>Cancelar</Btn>
+            <Btn className="bg-emerald-600 text-white" onClick={() => { setCheckoutOpen(false); setCart([]); alert("Pago simulado completado ✅"); }}>Pagar</Btn>
+          </div>
+        </div>
+      </Modal>
+
+      <AdminPanel
+        open={adminOpen}
+        onClose={() => { setAdminOpen(false); setEditProd(null); }}
+        onSave={createOrUpdate}
+        edit={editProd}
+      />
+
+      {/* Admin lista rápida */}
+      <section className="mx-auto max-w-7xl px-4 py-10">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-lg font-semibold">Inventario (demo)</h2>
+          <div className="flex gap-2">
+            <Btn className="bg-gray-100" onClick={() => setAdminOpen(true)}>Nuevo</Btn>
+          </div>
+        </div>
+        <div className="overflow-x-auto rounded-2xl border">
+          <table className="min-w-full text-sm">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="text-left p-3">Producto</th>
+                <th className="text-left p-3">Categoría</th>
+                <th className="text-left p-3">Precio</th>
+                <th className="text-left p-3">Stock</th>
+                <th className="p-3">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {products.map((p) => (
+                <tr key={p.id} className="border-t">
+                  <td className="p-3">
+                    <div className="flex items-center gap-3">
+                      <img src={p.images?.[0]} alt={p.name} className="h-10 w-10 rounded object-cover" />
+                      <div>
+                        <div className="font-medium">{p.name}</div>
+                        <div className="text-gray-500">{p.tags?.join(", ")}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="p-3">{p.category}</td>
+                  <td className="p-3">{money(p.price)}</td>
+                  <td className="p-3">{p.stock}</td>
+                  <td className="p-3">
+                    <div className="flex justify-center gap-2">
+                      <Btn className="bg-gray-100" onClick={() => { setEditProd(p); setAdminOpen(true); }}>Editar</Btn>
+                      <Btn className="bg-red-50 text-red-600" onClick={() => removeProduct(p)}>Eliminar</Btn>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
